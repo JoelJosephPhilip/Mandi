@@ -50,7 +50,7 @@ from datetime import datetime
 from pathlib import Path
 
 # ── Agmarknet pipeline ────────────────────────────────────────────────────────
-from markets.agmarknet.run2 import agmarknet
+from markets.agmarknet.run2 import agmarknet, agmarknet_history
 
 # ── Other-state scrapers ──────────────────────────────────────────────────────
 from markets.othermarkets.run import run_all_scrapers
@@ -346,6 +346,16 @@ async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None
 
     # Step 4 — merge
     merged = step4_merge(agmarknet_result, other_markets)
+
+    # megamb.gov.in is often unreachable: take the state's rows from data.gov.in instead.
+    # "Meghalaya" itself stays FAILED, so the broken site remains visible.
+    if "Meghalaya" in merged and not merged["Meghalaya"].get("success"):
+        try:
+            rows = await asyncio.to_thread(agmarknet_history, "Meghalaya")
+            if rows:
+                merged["Meghalaya (data.gov.in)"] = {"success": True, "data": rows}
+        except Exception as exc:
+            logger.warning("Meghalaya fallback failed: %s", exc)
 
     # Step 5 — save checkpoint JSON
     step5_save_json(merged)

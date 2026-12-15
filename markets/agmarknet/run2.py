@@ -46,8 +46,9 @@ import os
 import re
 import random
 import time
-from datetime import date as date_type
+from datetime import date as date_type, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import requests
 from dotenv import load_dotenv
@@ -272,6 +273,42 @@ def _fetch(url: str) -> dict[str, Any]:
 
 # Keep the old name as an alias so any external callers aren't broken.
 _fetch_via_curl = _fetch
+
+
+# data.gov.in "Variety-wise Daily Market Prices": the same Agmarknet reporting, but with history.
+# It runs a few days behind, and unlike the current-day resource its date filter works.
+HISTORY_RESOURCE_ID = os.getenv("AGMARKNET_HISTORY_RESOURCE_ID", "35985678-0d79-46b4-9ed6-6f13308a1d24")
+
+
+def agmarknet_history_day(day: str, state: str | None = None) -> list[dict[str, Any]]:
+    """Every record for one past day (DD/MM/YYYY), for one state or all of them."""
+    if not API_KEY:
+        raise RuntimeError("DATA_GOV_IN_API_KEY is not set")
+    base = (
+        f"https://api.data.gov.in/resource/{HISTORY_RESOURCE_ID}"
+        f"?api-key={API_KEY}&format=json&limit={PAGE_SIZE}"
+        f"&filters%5BArrival_date%5D={day.replace('/', '%2F')}".replace("Arrival_date", "Arrival_Date")
+    )
+    if state:
+        base += f"&filters%5BState%5D={quote(state)}"
+    records: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        reply = _fetch_via_curl(f"{base}&offset={offset}")
+        batch = reply.get("records", [])
+        records.extend(r for r in batch if r.get("Arrival_Date") == day)
+        offset += len(batch)
+        # Stop on the reported total, not on a short page: a key can be capped below PAGE_SIZE per request.
+        if not batch or offset >= int(reply.get("total", 0)):
+            return records
+
+
+def agmarknet_history(state: str, days: int = 7) -> list[dict[str, Any]]:
+    """One state's records for the last `days` days, for when its own website is down."""
+    records: list[dict[str, Any]] = []
+    for back in range(days):
+        records.extend(agmarknet_history_day((date_type.today() - timedelta(days=back)).strftime("%d/%m/%Y"), state))
+    return records
 
 
 def _to_dd_mm_yyyy(date_str: str | None) -> str:
