@@ -136,6 +136,22 @@ def _strip_nulls(doc: dict) -> dict:
 # Each returns a FULL flat dict; splitting happens in the pipeline.
 # ─────────────────────────────────────────────
 
+def _price_unit(raw, commodity: str | None = None) -> str | None:
+    """What the price is for. None means per quintal, so existing quintal listings keep their key."""
+    if "(per 1000)" in (commodity or "").lower():
+        return "1000 pieces"
+    unit = str(raw or "").strip().lower()
+    if unit in ("", "quintal", "qtl", "क्विंटल"):
+        return None
+    if unit in ("nag", "नग"):
+        return "nag"
+    if unit in ("thousand", "thousands"):
+        return "1000 pieces"
+    if unit == "numbers":
+        return "piece"
+    return unit
+
+
 def _norm_karnataka(record: dict, state: str) -> dict:
     market_name = _lower(record.get("Market"))
     return dict(
@@ -149,6 +165,7 @@ def _norm_karnataka(record: dict, state: str) -> dict:
         commodity_name             = _lower(record.get("Commodity")),
         variety                    = _lower(record.get("Variety")),
         grade                      = _lower(record.get("Grade")),
+        unit                       = _price_unit(record.get("Unit"), record.get("Commodity")),
         arrival_quantity           = _to_float(record.get("Arrival")),
         min_price                  = _to_float(record.get("Min")),
         max_price                  = _to_float(record.get("Max")),
@@ -218,6 +235,7 @@ def _norm_maharashtra(record: dict, state: str) -> dict:
         commodity_name             = _lower(record.get("commodity")),
         variety                    = _lower(record.get("variety")),
         grade                      = None,
+        unit                       = _price_unit(record.get("unit")),
         arrival_quantity           = _to_float(record.get("arrival")),
         min_price                  = _to_float(record.get("min_price")),
         max_price                  = _to_float(record.get("max_price")),
@@ -368,7 +386,7 @@ STATE_NORMALISERS = {
 MASTER_FIELDS = {
     "source_system", "state", "market_name", "market_id",
     "commodity_alias_lookup_id", "commodity_group", "commodity_name",
-    "variety", "grade", "source_url", "source_name", "method",
+    "variety", "grade", "source_url", "source_name", "method", "unit",
 }
 
 # Fields that belong to the price fact table
@@ -380,7 +398,7 @@ PRICE_FIELDS = {
 }
 
 # Compound key that uniquely identifies a market+commodity combo
-MASTER_KEY_FIELDS = ("source_system", "state", "market_name", "commodity_name", "variety")
+MASTER_KEY_FIELDS = ("source_system", "state", "market_name", "commodity_name", "variety", "grade", "unit")
 
 
 def split_document(doc: dict) -> tuple[dict, dict]:
@@ -464,7 +482,11 @@ def ensure_indexes(master_coll, price_coll) -> None:
     """Create indexes on both collections."""
 
     # ── markets_commodities ───────────────────────────────────────────
-    # Unique compound key: the combination that identifies one master record
+    # Unique compound key: the combination that identifies one master record.
+    # An index from before grade and unit were part of the key would reject the second one, so replace it.
+    old = master_coll.index_information().get("unique_market_commodity")
+    if old and not {"grade", "unit"} <= {field for field, _ in old["key"]}:
+        master_coll.drop_index("unique_market_commodity")
     _create_index_safe(
         master_coll,
         [
@@ -473,6 +495,8 @@ def ensure_indexes(master_coll, price_coll) -> None:
             ("market_name",    ASCENDING),
             ("commodity_name", ASCENDING),
             ("variety",        ASCENDING),
+            ("grade",          ASCENDING),
+            ("unit",           ASCENDING),
         ],
         unique=True,
         name="unique_market_commodity",
@@ -566,7 +590,7 @@ def upload_to_mongo(
         # Strip nulls here because these fields must have real values.
         static_fields = {
             "source_system", "state", "market_name", "commodity_group",
-            "commodity_name", "variety", "grade",
+            "commodity_name", "variety", "grade", "unit",
             "source_url", "source_name", "method",
         }
         set_on_insert = _strip_nulls({
