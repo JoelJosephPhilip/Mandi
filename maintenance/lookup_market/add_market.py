@@ -275,6 +275,8 @@ def upload_to_mongo(markets: list[dict]) -> None:
             total_matched  += r.matched_count
         except BulkWriteError as bwe:
             n = len(bwe.details.get("writeErrors", []))
+            total_inserted += bwe.details.get("nUpserted", 0)
+            total_matched  += bwe.details.get("nMatched", 0)
             print(f"[WARN] Batch {i // BATCH + 1}: {n} write error(s)")
 
     print(f"✓ Upload done — inserted: {total_inserted}, updated: {total_matched}")
@@ -284,7 +286,10 @@ def upload_to_mongo(markets: list[dict]) -> None:
 # ── main ───────────────────────────────────────────────────────────────────────
 
 def main():
-    markets = read_xlsx(XLSX_PATH)
+    import argparse
+    parser = argparse.ArgumentParser(description="Load mandi locations from a spreadsheet")
+    parser.add_argument("--file", type=Path, default=XLSX_PATH, help="xlsx with a 'location-missed' sheet (not kept in the repo)")
+    markets = read_xlsx(parser.parse_args().file)
 
     if not markets:
         print("[WARN] No records found — nothing to do.")
