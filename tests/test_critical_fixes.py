@@ -4,6 +4,19 @@ import database
 from markets.agmarknet import run2
 
 
+def test_up_uses_wholesale_quintal_rate_not_retail_kg_rate():
+    row = database._norm_uttar_pradesh(
+        {"Market": "Jayas", "Commodity": "rice", "Date": "11/12/2026", "Wholesale_rate": "3450", "Retail_price": "40"},
+        "uttar pradesh")
+    assert (row["min_price"], row["modal_price"]) == (3450, 3450)
+
+
+def test_up_retail_only_row_has_no_price():
+    row = database._norm_uttar_pradesh(
+        {"Market": "Jayas", "Commodity": "chilli", "Date": "11/12/2026", "Retail_price": "300"}, "uttar pradesh")
+    assert row["modal_price"] is None
+
+
 def test_api_key_never_appears_in_errors_or_logs(monkeypatch, caplog):
     secret = "s3cretKEY123"
     url = f"https://api.data.gov.in/resource/x?api-key={secret}&format=json"
