@@ -16,7 +16,7 @@ import { COLL } from "../src/lib/db";
 import { createMandi } from "../src/lib/mandis";
 import { autoMergeSafeDuplicates, autoRemoveUnusedCopies, findDuplicateGroups, mergeDuplicatesInto, mergeOneInto, removeDuplicateMandi } from "../src/lib/mandi-duplicates";
 import { confidentMandiGuesses } from "../src/lib/mandi-match";
-import { badPriceCounts, deletePrices, editPrice, listBadPrices } from "../src/lib/prices";
+import { badPriceCounts, deletePrices, editPrice, listBadPrices, problemsOf } from "../src/lib/prices";
 
 const uri = process.env.TEST_MONGODB_URI;
 if (!uri) throw new Error("Set TEST_MONGODB_URI to a throwaway MongoDB");
@@ -335,4 +335,10 @@ test("duplicate mandis: removing a copy re-points what uses it, keeps a restorab
   assert.equal(await db.collection(COLL.mandis).countDocuments({ _id: far }), 1);
   assert.equal(await db.collection(COLL.deletedMandis).countDocuments({}), 2);
   assert.equal(await db.collection(COLL.audit).countDocuments({ action: /^mandi_duplicate\.(auto_)?remove$/ }), 2);
+});
+
+test("wrong prices: a modal below min is caught even without a max", () => {
+  assert.deepEqual(problemsOf({ min_price: 3450, max_price: null, modal_price: 40 }), ["modal_outside"]);
+  assert.deepEqual(problemsOf({ min_price: null, max_price: 100, modal_price: 150 }), ["modal_outside"]);
+  assert.deepEqual(problemsOf({ min_price: 100, max_price: null, modal_price: 150 }), []);
 });

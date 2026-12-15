@@ -23,6 +23,11 @@ export function normName(text: string | null | undefined): string {
   return (text ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/** What a price is for. Listings store a unit only when it is not per quintal. */
+export function unitLabel(unit: string | null | undefined): string {
+  return `per ${unit === "nag" ? "NAG" : unit || "quintal"}`;
+}
+
 export function fmtNumber(n: number | null | undefined): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
   return new Intl.NumberFormat("en-IN").format(n);
