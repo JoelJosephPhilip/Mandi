@@ -351,6 +351,7 @@ def _norm_andhra_pradesh(record: dict, state: str) -> dict:
 STATE_NORMALISERS = {
     "Karnataka":      _norm_karnataka,
     "Meghalaya":      _norm_meghalaya,
+    "Meghalaya (data.gov.in)": _norm_agmarknet,
     "Nagaland":       _norm_nagaland,
     "Maharashtra":    _norm_maharashtra,
     "Uttar Pradesh":  _norm_uttar_pradesh,
