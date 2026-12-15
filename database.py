@@ -245,7 +245,8 @@ def _norm_uttar_pradesh(record: dict, state: str) -> dict:
         arrival_quantity           = _to_float(record.get("arrival") or record.get("aavakRate")),
         min_price                  = _to_float(record.get("min_price") or record.get("Wholesale_rate") or record.get("WholeSeleRate")),
         max_price                  = _to_float(record.get("max_price")),
-        modal_price                = _to_float(record.get("modal_price") or record.get("Retail_price") or record.get("PhutKarRate") or record.get("Wholesale_rate") or record.get("WholeSeleRate")),
+        # The site's wholesale rate is per quintal; its retail rate (PhutKarRate) is per kg, so never use it.
+        modal_price                = _to_float(record.get("modal_price") or record.get("Wholesale_rate") or record.get("WholeSeleRate")),
         source_url                 = sources["uttar_pradesh"]["url"],
         method                     = sources["uttar_pradesh"]["method"],
         source_name                = sources["uttar_pradesh"]["source_name"],
