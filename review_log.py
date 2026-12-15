@@ -54,8 +54,14 @@ def price_problems(doc: dict) -> list[str]:
             problems.append(f"{label} price is {val:g}")
     if lo is not None and hi is not None and lo > hi:
         problems.append(f"min price {lo:g} is above max price {hi:g}")
-    if modal is not None and lo is not None and hi is not None and lo <= hi and not (lo <= modal <= hi):
-        problems.append(f"modal price {modal:g} is outside {lo:g}–{hi:g}")
+    if modal is not None and not (lo is not None and hi is not None and lo > hi):
+        if lo is not None and hi is not None:
+            if not (lo <= modal <= hi):
+                problems.append(f"modal price {modal:g} is outside {lo:g}–{hi:g}")
+        elif lo is not None and modal < lo:
+            problems.append(f"modal price {modal:g} is below min price {lo:g}")
+        elif hi is not None and modal > hi:
+            problems.append(f"modal price {modal:g} is above max price {hi:g}")
     return problems
 
 
