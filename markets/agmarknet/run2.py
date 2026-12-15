@@ -80,7 +80,7 @@ def _redact(text: Any) -> str:
 # Elasticsearch hard ceiling: offset + limit must NOT exceed ES_MAX_WINDOW.
 # Requests violating this return a query_phase_execution_exception error.
 ES_MAX_WINDOW: int = 10_000
-PAGE_SIZE: int = min(int(os.getenv("AGMARKNET_PAGE_SIZE", "10000")), ES_MAX_WINDOW)
+PAGE_SIZE: int = min(int(os.getenv("AGMARKNET_PAGE_SIZE", "1000")), ES_MAX_WINDOW)
 
 # Seconds to sleep between consecutive state fetches to avoid API rate-limiting.
 # Increase this if you observe silent empty responses after heavy traffic.
@@ -401,6 +401,16 @@ def _fetch_for_state(
 # Public scraper function
 # ---------------------------------------------------------------------------
 
+def _only_requested_date(records: list[dict[str, Any]], asked: str | None, arrival_date: str) -> list[dict[str, Any]]:
+    """data.gov.in ignores the date filter and serves the current day: never pass that off as a past date."""
+    if not asked:
+        return records
+    matching = [r for r in records if (r.get("arrival_date") or r.get("Arrival_Date")) == arrival_date]
+    if records and not matching:
+        raise RuntimeError(f"data.gov.in has no data for {arrival_date}; it only serves the current day")
+    return matching
+
+
 def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
     """
     Fetch ALL price-arrival records from data.gov.in for the given date.
@@ -458,21 +468,25 @@ def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
 
     # ── Step 2: if everything fits in one window, fetch and return ─────────
     if total <= ES_MAX_WINDOW:
-        full_url = (
-            f"https://api.data.gov.in/resource/{RESOURCE_ID}"
-            f"?api-key={API_KEY}"
-            f"&format=json"
-            f"&limit={total}"
-            f"&offset=0"
-            f"&filters%5Barrival_date%5D={encoded_date}"
-        )
-        full_resp = _fetch_via_curl(full_url)
-        records = full_resp.get("records", [])
+        records: list[dict[str, Any]] = []
+        while len(records) < total:
+            page_url = (
+                f"https://api.data.gov.in/resource/{RESOURCE_ID}"
+                f"?api-key={API_KEY}"
+                f"&format=json"
+                f"&limit={PAGE_SIZE}"
+                f"&offset={len(records)}"
+                f"&filters%5Barrival_date%5D={encoded_date}"
+            )
+            batch = _fetch_via_curl(page_url).get("records", [])
+            if not batch:
+                raise RuntimeError(f"Agmarknet stopped at {len(records)} of {total} records")
+            records.extend(batch)
         logger.info(
-            "Agmarknet fetch complete for %s — %d record(s) returned (single page)",
+            "Agmarknet fetch complete for %s — %d record(s) returned",
             arrival_date, len(records),
         )
-        return records
+        return _only_requested_date(records, date, arrival_date)
 
     # ── Step 3: total > 10 000 → per-state fetch using known state list ──────
     logger.debug(
@@ -505,7 +519,7 @@ def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
         "Agmarknet fetch complete for %s — %d record(s) returned (per-state, expected ~%d)",
         arrival_date, len(all_records), total,
     )
-    return all_records
+    return _only_requested_date(all_records, date, arrival_date)
 
 
 # ---------------------------------------------------------------------------

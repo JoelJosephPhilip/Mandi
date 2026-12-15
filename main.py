@@ -43,6 +43,7 @@ Step 6 – Normalise + Upload to MongoDB
 
 import asyncio
 import json
+import os
 import logging
 import sys
 from datetime import datetime
@@ -237,6 +238,12 @@ def step4_merge(
     # All other state scrapers
     merged.update(other_markets)
 
+    # A block page or changed layout parses to zero rows: report that as a failure, not OK.
+    for name, payload in merged.items():
+        if payload.get("success") and not payload.get("data"):
+            logger.error("%s returned no records.", name)
+            merged[name] = {**payload, "success": False, "error": "Returned no records (blocked, changed or empty)"}
+
     total_records = sum(
         len(v.get("data") or [])
         for v in merged.values()
@@ -370,6 +377,8 @@ async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None
     except Exception as email_exc:
         logger.error("Failed to send cron email notification: %s", email_exc)
 
+    return [name for name, p in merged.items() if not p.get("success") and not (skip_agmarknet and name == "agmarknet")]
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Entry point
@@ -387,7 +396,14 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        asyncio.run(run_pipeline(date_str=args.date, skip_agmarknet=args.skip_agmarknet))
+        failed = asyncio.run(run_pipeline(date_str=args.date, skip_agmarknet=args.skip_agmarknet))
+        # Sources listed in OPTIONAL_SOURCES are still reported as FAILED but do not fail the job:
+        # for a site that is down on its side, so it cannot hide a failure in any other source.
+        optional = {s.strip().lower() for s in os.getenv("OPTIONAL_SOURCES", "").split(",") if s.strip()}
+        if failed:
+            logger.error("Sources failed: %s", ", ".join(failed))
+        if any(name.lower() not in optional for name in failed):
+            sys.exit(2)
     except KeyboardInterrupt:
         logger.warning("Pipeline interrupted by user (KeyboardInterrupt).")
     except Exception as exc:
