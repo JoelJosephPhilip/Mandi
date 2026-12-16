@@ -18,6 +18,8 @@ This system ingests data from central government feeds (**Agmarknet / data.gov.i
 > review website. Listings live in `listings` (same `_id`s as v1 `markets_commodities`); prices point only at
 > their listing. See [v2 data model](#-v2-data-model-branch-featcatalog-v2) below.
 
+> **Running it on a server:** see [deploy/README.md](deploy/README.md). Clone, fill in one settings file and run `docker compose up -d`.
+
 ## 📑 Table of Contents
 
 1. [Architectural Overview](#-architectural-overview)

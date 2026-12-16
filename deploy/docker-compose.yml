@@ -1,0 +1,22 @@
+# Runs the Mandi scraper on a server, every SCRAPE_INTERVAL_SECONDS (default 3 hours).
+#
+#   cp env.example .env     # fill it in
+#   ./check.sh               # test the server first
+#   docker compose up -d     # start it; it keeps running and restarts after a reboot
+#
+# Needs an Indian server: most Indian government sites block foreign addresses (GitHub's included).
+services:
+  scraper:
+    image: ${MANDI_IMAGE:-vicharanashala/mandi-scrapping:v2-latest}
+    container_name: mandi-scraper
+    pull_policy: always          # `docker compose up -d` takes the newest published image
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./scheduler.sh:/scheduler.sh:ro
+    entrypoint: ["sh", "/scheduler.sh"]
+    logging:                     # keep the logs small: `docker compose logs -f`
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
