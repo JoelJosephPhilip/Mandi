@@ -43,13 +43,15 @@ Step 6 – Normalise + Upload to MongoDB
 
 import asyncio
 import json
+import os
 import logging
 import sys
+import uuid
 from datetime import datetime
 from pathlib import Path
 
 # ── Agmarknet pipeline ────────────────────────────────────────────────────────
-from markets.agmarknet.run2 import agmarknet
+from markets.agmarknet.run2 import agmarknet, agmarknet_history
 
 # ── Other-state scrapers ──────────────────────────────────────────────────────
 from markets.othermarkets.run import run_all_scrapers
@@ -237,6 +239,12 @@ def step4_merge(
     # All other state scrapers
     merged.update(other_markets)
 
+    # A block page or changed layout parses to zero rows: report that as a failure, not OK.
+    for name, payload in merged.items():
+        if payload.get("success") and not payload.get("data"):
+            logger.error("%s returned no records.", name)
+            merged[name] = {**payload, "success": False, "error": "Returned no records (blocked, changed or empty)"}
+
     total_records = sum(
         len(v.get("data") or [])
         for v in merged.values()
@@ -269,7 +277,7 @@ def step5_save_json(merged: dict, path: str = "final_data.json") -> None:
 # STEP 6 — Normalise + upload to MongoDB
 # ─────────────────────────────────────────────────────────────────────────────
 
-def step6_upload(merged: dict) -> tuple[int, dict, list[dict]]:
+def step6_upload(merged: dict, run_id: str | None = None) -> tuple[int, dict, list[dict]]:
     """
     Normalise every state's raw records into the unified schema and
     bulk-upsert them into MongoDB.
@@ -287,7 +295,7 @@ def step6_upload(merged: dict) -> tuple[int, dict, list[dict]]:
     try:
         docs = normalise_all(merged)
         logger.info("Normalised %d documents. Uploading to MongoDB.", len(docs))
-        upload_stats = upload_to_mongo(docs)
+        upload_stats = upload_to_mongo(docs, run_id=run_id)
         logger.info("MongoDB upload complete.")
         return len(docs), upload_stats or {}, docs
     except Exception as exc:
@@ -311,7 +319,8 @@ async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None
     7. Send email notification with complete run details
     """
     start = datetime.now()
-    logger.info("APMC scraper started at %s.", start.strftime("%Y-%m-%d %H:%M:%S"))
+    run_id = uuid.uuid4().hex
+    logger.info("APMC scraper started at %s (run %s).", start.strftime("%Y-%m-%d %H:%M:%S"), run_id)
 
     if skip_agmarknet:
         logger.info("Skipping Agmarknet scrape (skip_agmarknet=True) …")
@@ -345,17 +354,27 @@ async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None
     # Step 4 — merge
     merged = step4_merge(agmarknet_result, other_markets)
 
+    # megamb.gov.in is often unreachable: take the state's rows from data.gov.in instead.
+    # "Meghalaya" itself stays FAILED, so the broken site remains visible.
+    if "Meghalaya" in merged and not merged["Meghalaya"].get("success"):
+        try:
+            rows = await asyncio.to_thread(agmarknet_history, "Meghalaya")
+            if rows:
+                merged["Meghalaya (data.gov.in)"] = {"success": True, "data": rows}
+        except Exception as exc:
+            logger.warning("Meghalaya fallback failed: %s", exc)
+
     # Step 5 — save checkpoint JSON
     step5_save_json(merged)
 
     # Step 6 — upload to MongoDB
-    normalised_count, upload_stats, docs = step6_upload(merged)
+    normalised_count, upload_stats, docs = step6_upload(merged, run_id=run_id)
 
     elapsed = (datetime.now() - start).total_seconds()
     log_scraping_summary(merged, elapsed)
 
     # Record the run and its problems for the review website (never raises)
-    save_run(merged, docs, upload_stats, started_at=start, date_str=date_str)
+    save_run(merged, docs, upload_stats, started_at=start, date_str=date_str, run_id=run_id)
 
     # Step 7 — Send email notification with complete run details
     try:
@@ -369,6 +388,8 @@ async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None
         )
     except Exception as email_exc:
         logger.error("Failed to send cron email notification: %s", email_exc)
+
+    return [name for name, p in merged.items() if not p.get("success") and not (skip_agmarknet and name == "agmarknet")]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -387,7 +408,14 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        asyncio.run(run_pipeline(date_str=args.date, skip_agmarknet=args.skip_agmarknet))
+        failed = asyncio.run(run_pipeline(date_str=args.date, skip_agmarknet=args.skip_agmarknet))
+        # Sources listed in OPTIONAL_SOURCES are still reported as FAILED but do not fail the job:
+        # for a site that is down on its side, so it cannot hide a failure in any other source.
+        optional = {s.strip().lower() for s in os.getenv("OPTIONAL_SOURCES", "").split(",") if s.strip()}
+        if failed:
+            logger.error("Sources failed: %s", ", ".join(failed))
+        if any(name.lower() not in optional for name in failed):
+            sys.exit(2)
     except KeyboardInterrupt:
         logger.warning("Pipeline interrupted by user (KeyboardInterrupt).")
     except Exception as exc:

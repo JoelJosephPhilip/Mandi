@@ -40,6 +40,23 @@ PRICE_COLLECTION   = os.getenv("PRICE_COLLECTION", "").strip()
 ALL_MANDI_COLLECTION = os.getenv("ALL_MANDI_COLLECTION", "").strip()
 
 
+_SUFFIX = re.compile(r"\s*(apmc|mandi|market|sub yard|yard)\b")
+
+
+def _bare(name) -> str:
+    """'Pune APMC', 'pune mandi' and 'pune' are the same place."""
+    return _SUFFIX.sub("", str(name or "").strip().lower()).strip()
+
+
+def find_mandi(mandi_col, market_name: str, state: str):
+    in_state = {"state": {"$regex": re.compile(f"^{re.escape(state)}$", re.IGNORECASE)}}
+    wanted = _bare(market_name)
+    for m in mandi_col.find(in_state, {"name": 1, "aliases": 1}):
+        if wanted and wanted in {_bare(n) for n in [m.get("name"), *(m.get("aliases") or [])]}:
+            return m
+    return None
+
+
 def main():
     # ── Connect ───────────────────────────────────────────────────────
     client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
@@ -90,10 +107,7 @@ def main():
 
         # 3a. Check if this mandi already exists in available_mandi
         #     (case-insensitive match on name + state)
-        existing = mandi_col.find_one({
-            "name":  {"$regex": re.compile(f"^{re.escape(market_name)}$", re.IGNORECASE)},
-            "state": {"$regex": re.compile(f"^{re.escape(state)}$", re.IGNORECASE)},
-        })
+        existing = find_mandi(mandi_col, market_name, state)
 
         if existing:
             mandi_id = existing["_id"]
@@ -101,7 +115,11 @@ def main():
             skipped += 1
         else:
             # 3b. Geocode the mandi
-            geo_doc = get_mandi_geo_doc(market_name, state)
+            try:
+                geo_doc = get_mandi_geo_doc(market_name, state)
+            except EnvironmentError as exc:  # no Google key: fall back to the manual entries
+                print(f"  [WARN] {exc}")
+                geo_doc = None
             if geo_doc is None:
                 print(f"  [FAIL] Geocoding failed — trying manual-entry fallback.")
 

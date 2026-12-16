@@ -43,10 +43,12 @@ Record schema (new API – lowercase field names)
 import json
 import logging
 import os
+import re
 import random
 import time
-from datetime import date as date_type
+from datetime import date as date_type, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import requests
 from dotenv import load_dotenv
@@ -67,15 +69,19 @@ RESOURCE_ID = os.getenv(
     "AGMARKNET_RESOURCE_ID",
     "9ef84268-d588-465a-a308-a864a43d0070",   # updated resource ID
 )
-API_KEY = os.getenv(
-    "DATA_GOV_IN_API_KEY",
-    "579b464db66ec23bdd0000019caa65074d924b6d6b8473dc337b0bca",
-)
+# Secret: comes from the environment only, never from the source.
+API_KEY = os.getenv("DATA_GOV_IN_API_KEY", "").strip()
+
+
+def _redact(text: Any) -> str:
+    """Hide the API key: request errors quote the full URL, and these strings reach logs, emails and the database."""
+    return re.sub(r"(api-key=)[^&\s'\")]+", r"\1***", str(text))
+
 
 # Elasticsearch hard ceiling: offset + limit must NOT exceed ES_MAX_WINDOW.
 # Requests violating this return a query_phase_execution_exception error.
 ES_MAX_WINDOW: int = 10_000
-PAGE_SIZE: int = min(int(os.getenv("AGMARKNET_PAGE_SIZE", "10000")), ES_MAX_WINDOW)
+PAGE_SIZE: int = min(int(os.getenv("AGMARKNET_PAGE_SIZE", "1000")), ES_MAX_WINDOW)
 
 # Seconds to sleep between consecutive state fetches to avoid API rate-limiting.
 # Increase this if you observe silent empty responses after heavy traffic.
@@ -237,8 +243,8 @@ def _fetch(url: str) -> dict[str, Any]:
             # Do not burn the full retry budget on permanent client errors.
             if status is not None and 400 <= status < 500 and status != 429:
                 raise RuntimeError(
-                    f"Agmarknet HTTP {status} (non-retryable): {exc}"
-                ) from exc
+                    f"Agmarknet HTTP {status} (non-retryable): {_redact(exc)}"
+                ) from None
             wait = _backoff_seconds(attempt, connection_drop=status == 429)
             logger.warning(
                 "HTTP %s on attempt %d/%d — sleeping %.1f s before retry.",
@@ -252,7 +258,7 @@ def _fetch(url: str) -> dict[str, Any]:
             wait = _backoff_seconds(attempt, connection_drop=drop)
             logger.warning(
                 "HTTP error on attempt %d/%d (%s) — sleeping %.1f s before retry.",
-                attempt, HTTP_MAX_RETRIES, exc, wait,
+                attempt, HTTP_MAX_RETRIES, _redact(exc), wait,
             )
             time.sleep(wait)
 
@@ -261,12 +267,48 @@ def _fetch(url: str) -> dict[str, Any]:
                 session.close()
 
     raise RuntimeError(
-        f"All {HTTP_MAX_RETRIES} HTTP attempts failed. Last error: {last_exc}"
+        f"All {HTTP_MAX_RETRIES} HTTP attempts failed. Last error: {_redact(last_exc)}"
     )
 
 
 # Keep the old name as an alias so any external callers aren't broken.
 _fetch_via_curl = _fetch
+
+
+# data.gov.in "Variety-wise Daily Market Prices": the same Agmarknet reporting, but with history.
+# It runs a few days behind, and unlike the current-day resource its date filter works.
+HISTORY_RESOURCE_ID = os.getenv("AGMARKNET_HISTORY_RESOURCE_ID", "35985678-0d79-46b4-9ed6-6f13308a1d24")
+
+
+def agmarknet_history_day(day: str, state: str | None = None) -> list[dict[str, Any]]:
+    """Every record for one past day (DD/MM/YYYY), for one state or all of them."""
+    if not API_KEY:
+        raise RuntimeError("DATA_GOV_IN_API_KEY is not set")
+    base = (
+        f"https://api.data.gov.in/resource/{HISTORY_RESOURCE_ID}"
+        f"?api-key={API_KEY}&format=json&limit={PAGE_SIZE}"
+        f"&filters%5BArrival_date%5D={day.replace('/', '%2F')}".replace("Arrival_date", "Arrival_Date")
+    )
+    if state:
+        base += f"&filters%5BState%5D={quote(state)}"
+    records: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        reply = _fetch_via_curl(f"{base}&offset={offset}")
+        batch = reply.get("records", [])
+        records.extend(r for r in batch if r.get("Arrival_Date") == day)
+        offset += len(batch)
+        # Stop on the reported total, not on a short page: a key can be capped below PAGE_SIZE per request.
+        if not batch or offset >= int(reply.get("total", 0)):
+            return records
+
+
+def agmarknet_history(state: str, days: int = 7) -> list[dict[str, Any]]:
+    """One state's records for the last `days` days, for when its own website is down."""
+    records: list[dict[str, Any]] = []
+    for back in range(days):
+        records.extend(agmarknet_history_day((date_type.today() - timedelta(days=back)).strftime("%d/%m/%Y"), state))
+    return records
 
 
 def _to_dd_mm_yyyy(date_str: str | None) -> str:
@@ -396,6 +438,16 @@ def _fetch_for_state(
 # Public scraper function
 # ---------------------------------------------------------------------------
 
+def _only_requested_date(records: list[dict[str, Any]], asked: str | None, arrival_date: str) -> list[dict[str, Any]]:
+    """data.gov.in ignores the date filter and serves the current day: never pass that off as a past date."""
+    if not asked:
+        return records
+    matching = [r for r in records if (r.get("arrival_date") or r.get("Arrival_Date")) == arrival_date]
+    if records and not matching:
+        raise RuntimeError(f"data.gov.in has no data for {arrival_date}; it only serves the current day")
+    return matching
+
+
 def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
     """
     Fetch ALL price-arrival records from data.gov.in for the given date.
@@ -422,6 +474,8 @@ def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
     list[dict]
         Raw records as returned by the API (lowercase field names).
     """
+    if not API_KEY:
+        raise RuntimeError("DATA_GOV_IN_API_KEY is not set")
     arrival_date = _to_dd_mm_yyyy(date)
     encoded_date = arrival_date.replace("/", "%2F")
     logger.info("Fetching Agmarknet data for date: %s", arrival_date)
@@ -451,21 +505,25 @@ def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
 
     # ── Step 2: if everything fits in one window, fetch and return ─────────
     if total <= ES_MAX_WINDOW:
-        full_url = (
-            f"https://api.data.gov.in/resource/{RESOURCE_ID}"
-            f"?api-key={API_KEY}"
-            f"&format=json"
-            f"&limit={total}"
-            f"&offset=0"
-            f"&filters%5Barrival_date%5D={encoded_date}"
-        )
-        full_resp = _fetch_via_curl(full_url)
-        records = full_resp.get("records", [])
+        records: list[dict[str, Any]] = []
+        while len(records) < total:
+            page_url = (
+                f"https://api.data.gov.in/resource/{RESOURCE_ID}"
+                f"?api-key={API_KEY}"
+                f"&format=json"
+                f"&limit={PAGE_SIZE}"
+                f"&offset={len(records)}"
+                f"&filters%5Barrival_date%5D={encoded_date}"
+            )
+            batch = _fetch_via_curl(page_url).get("records", [])
+            if not batch:
+                raise RuntimeError(f"Agmarknet stopped at {len(records)} of {total} records")
+            records.extend(batch)
         logger.info(
-            "Agmarknet fetch complete for %s — %d record(s) returned (single page)",
+            "Agmarknet fetch complete for %s — %d record(s) returned",
             arrival_date, len(records),
         )
-        return records
+        return _only_requested_date(records, date, arrival_date)
 
     # ── Step 3: total > 10 000 → per-state fetch using known state list ──────
     logger.debug(
@@ -498,7 +556,7 @@ def agmarknet(date: str | None = None) -> list[dict[str, Any]]:
         "Agmarknet fetch complete for %s — %d record(s) returned (per-state, expected ~%d)",
         arrival_date, len(all_records), total,
     )
-    return all_records
+    return _only_requested_date(all_records, date, arrival_date)
 
 
 # ---------------------------------------------------------------------------

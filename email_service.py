@@ -80,6 +80,8 @@ def _send_email(subject: str, html_content: str, recipients: list[str]) -> bool:
             EMAIL_PASS,
             host=SMTP_SERVER,
             port=SMTP_PORT,
+            smtp_ssl=SMTP_PORT == 465,
+            smtp_starttls=SMTP_PORT != 465,
         ) as yag:
             yag.send(
                 to=recipients,

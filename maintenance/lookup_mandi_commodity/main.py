@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from collections import defaultdict
 
 import openpyxl
+from bson import ObjectId
 from dotenv import load_dotenv
 from pymongo import MongoClient, ASCENDING, TEXT
 from pymongo.errors import OperationFailure
@@ -122,6 +123,9 @@ def build_documents(rows: list[dict]) -> list[dict]:
 
         mandi_name = str(mandi_name).strip()
         crop_id    = str(crop_id).strip() if crop_id else None
+        if crop_id and not ObjectId.is_valid(crop_id):
+            print(f"⚠️  Row {i}: '{crop_id}' is not a crop id, left unmapped")
+            crop_id = None
         crop_name  = str(crop_name).strip() if crop_name else None
 
         # Use crop_id as group key; fall back to crop_name if no id
