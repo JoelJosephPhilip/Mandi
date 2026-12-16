@@ -111,6 +111,7 @@ jobs:
             -e V2_COLLECTION_PREFIX="${{ vars.V2_COLLECTION_PREFIX || secrets.V2_COLLECTION_PREFIX }}" \
             -e ALL_MANDI_COLLECTION="${{ vars.ALL_MANDI_COLLECTION || secrets.ALL_MANDI_COLLECTION }}" \
             -e DATA_GOV_IN_API_KEY="${{ secrets.DATA_GOV_IN_API_KEY }}" \
+            -e OPTIONAL_SOURCES="${{ vars.OPTIONAL_SOURCES || 'Meghalaya' }}" \
             -e EMAIL_PASS="${{ secrets.EMAIL_PASS }}" \
             -e NOTIFICATION_EMAIL="${{ vars.NOTIFICATION_EMAIL || secrets.NOTIFICATION_EMAIL }}" \
             -e AGMARKNET_CONCURRENCY=2 \
