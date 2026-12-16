@@ -52,6 +52,10 @@ def get_mandi_geo_doc(market_name: str, state: str) -> dict | None:
         return None
 
     result = data["results"][0]
+    # A partial match, or only the country or state, is not where the mandi is.
+    if result.get("partial_match") or {"country", "administrative_area_level_1"} & set(result.get("types", [])):
+        print(f"⚠️  Geocoding too vague for '{address}': not used")
+        return None
     location = result["geometry"]["location"]
 
     # Extract district and postcode from address components
