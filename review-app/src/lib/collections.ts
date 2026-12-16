@@ -35,6 +35,8 @@ export const COLLECTIONS: CollectionDef[] = [
     columns: [
       { key: "commodity_name", label: "Crop name" },
       { key: "variety", label: "Variety" },
+      { key: "grade", label: "Grade" },
+      { key: "unit", label: "Unit (blank = quintal)" },
       { key: "market_name", label: "Mandi name" },
       { key: "state", label: "State" },
       { key: "source_system", label: "Source" },
@@ -55,6 +57,8 @@ export const COLLECTIONS: CollectionDef[] = [
       { key: "date", label: "Date", kind: "date" },
       { key: "_mc.commodity_name", label: "Crop name" },
       { key: "_mc.variety", label: "Variety" },
+      { key: "_mc.grade", label: "Grade" },
+      { key: "_mc.unit", label: "Unit (blank = quintal)" },
       { key: "_mc.market_name", label: "Mandi" },
       { key: "_mc.state", label: "State" },
       { key: "_mc.product_id", label: "Product", kind: "product" },

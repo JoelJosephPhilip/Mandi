@@ -7,7 +7,7 @@ import { Badge, Empty, Flash, PageHeader, SectionTitle } from "@/components/ui";
 import { canEdit, requireUser } from "@/lib/auth";
 import { ANY_VARIETY, type CropDoc, type CropNameDoc, type ProductDoc } from "@/lib/catalog";
 import { COLL, getDb, MAX_TIME_MS } from "@/lib/db";
-import { escapeRegex, first, fmtDate, fmtDateTime, fmtNumber, titleCase, toObjectId } from "@/lib/format";
+import { escapeRegex, first, fmtDate, fmtDateTime, fmtNumber, titleCase, toObjectId, unitLabel } from "@/lib/format";
 import { looksWrong } from "@/lib/heuristics";
 
 export const maxDuration = 60;
@@ -167,7 +167,7 @@ async function Detail({ row, back, editor, productLabel, suggestionLabel }: {
   if (row.raw_variety !== ANY_VARIETY) listingFilter.variety = { $regex: `^${escapeRegex(row.raw_variety)}$`, $options: "i" };
   const listings = await db
     .collection(COLL.listings)
-    .find(listingFilter, { projection: { state: 1, market_name: 1, variety: 1 } })
+    .find(listingFilter, { projection: { state: 1, market_name: 1, variety: 1, unit: 1 } })
     .limit(5000)
     .maxTimeMS(MAX_TIME_MS)
     .toArray();
@@ -315,7 +315,7 @@ async function Detail({ row, back, editor, productLabel, suggestionLabel }: {
                 return (
                   <li key={String(p._id)} className="flex justify-between gap-2">
                     <span className="truncate">{titleCase(l?.market_name)} <span className="text-xs text-zinc-400">{fmtDate(p.date)}</span></span>
-                    <span className="font-medium tabular-nums">₹{fmtNumber(p.modal_price)}</span>
+                    <span className="font-medium tabular-nums">₹{fmtNumber(p.modal_price)} <span className="text-xs font-normal text-zinc-400">{unitLabel(l?.unit)}</span></span>
                   </li>
                 );
               })}

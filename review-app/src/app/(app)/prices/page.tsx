@@ -5,7 +5,7 @@ import { Pagination } from "@/components/pagination";
 import { Badge, Empty, Flash, PageHeader } from "@/components/ui";
 import { canEdit, requireUser } from "@/lib/auth";
 import { COLL, getDb } from "@/lib/db";
-import { first, fmtDate, fmtNumber, titleCase } from "@/lib/format";
+import { first, fmtDate, fmtNumber, titleCase, unitLabel } from "@/lib/format";
 import { cachedBadPriceIndex, countsFromIndex, isProblem, listBadPrices, MAX_DELETE_ALL, PRICE_PROBLEMS, PROBLEM_KEYS, problemsOf, type PriceProblem } from "@/lib/prices";
 
 export const maxDuration = 60;
@@ -103,6 +103,7 @@ export default async function WrongPricesPage({ searchParams }: { searchParams: 
                   <th className="text-right">Min ₹</th>
                   <th className="text-right">Max ₹</th>
                   <th className="text-right">Modal ₹</th>
+                  <th>Unit</th>
                   <th>Problem</th>
                   {editor && <th className="w-[14rem]">Edit</th>}
                 </tr>
@@ -138,6 +139,7 @@ export default async function WrongPricesPage({ searchParams }: { searchParams: 
                       {cell("min")}
                       {cell("max")}
                       {cell("modal")}
+                      <td className="text-xs whitespace-nowrap text-zinc-500">{unitLabel(r.mc?.unit)}</td>
                       <td>
                         <div className="flex flex-wrap gap-1">
                           {probs.map((p) => <Badge key={p} tone="red">{PRICE_PROBLEMS[p].label}</Badge>)}

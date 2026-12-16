@@ -29,11 +29,16 @@ export const PRICE_PROBLEMS = {
   },
   modal_outside: {
     label: "Modal outside min–max",
-    hint: "modal price is not between min and max",
+    hint: "modal price is below min or above max (either one may be missing)",
     filter: {
       $expr: {
-        $and: [minMax, isNum("modal_price"), { $lte: ["$min_price", "$max_price"] },
-          { $or: [{ $lt: ["$modal_price", "$min_price"] }, { $gt: ["$modal_price", "$max_price"] }] }],
+        $and: [isNum("modal_price"),
+          // min above max is its own problem, so it is not counted twice
+          { $not: [{ $and: [minMax, { $gt: ["$min_price", "$max_price"] }] }] },
+          { $or: [
+            { $and: [isNum("min_price"), { $lt: ["$modal_price", "$min_price"] }] },
+            { $and: [isNum("max_price"), { $gt: ["$modal_price", "$max_price"] }] },
+          ] }],
       },
     },
     deleteAll: true,
@@ -71,7 +76,7 @@ export function problemsOf(p: { min_price?: number | null; max_price?: number | 
   const out: PriceProblem[] = [];
   if ([lo, hi, modal].some((v) => n(v) && v <= 0)) out.push("zero");
   if (n(lo) && n(hi) && lo > hi) out.push("min_above_max");
-  if (n(lo) && n(hi) && n(modal) && lo <= hi && (modal < lo || modal > hi)) out.push("modal_outside");
+  if (n(modal) && !(n(lo) && n(hi) && lo > hi) && ((n(lo) && modal < lo) || (n(hi) && modal > hi))) out.push("modal_outside");
   const empty = (v: unknown) => v === null || v === undefined;
   if (empty(modal)) out.push(empty(lo) && empty(hi) ? "no_price" : "modal_missing");
   return out;
@@ -87,13 +92,13 @@ export type BadPriceRow = {
   arrival_quantity?: number | null;
   ingested_at?: Date;
   edited_by?: string;
-  mc?: { commodity_name?: string; variety?: string | null; market_name?: string; state?: string; state_code?: string | null; source_system?: string; product_id?: ObjectId | null };
+  mc?: { commodity_name?: string; variety?: string | null; market_name?: string; state?: string; state_code?: string | null; source_system?: string; product_id?: ObjectId | null; unit?: string | null };
 };
 
 const LISTING_LOOKUP = {
   $lookup: {
     from: COLL.listings, localField: "market_commodity_id", foreignField: "_id", as: "mc",
-    pipeline: [{ $project: { commodity_name: 1, variety: 1, market_name: 1, state: 1, state_code: 1, source_system: 1, product_id: 1 } }],
+    pipeline: [{ $project: { commodity_name: 1, variety: 1, market_name: 1, state: 1, state_code: 1, source_system: 1, product_id: 1, unit: 1 } }],
   },
 };
 
