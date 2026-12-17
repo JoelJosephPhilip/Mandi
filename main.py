@@ -57,7 +57,7 @@ from markets.agmarknet.run2 import agmarknet, agmarknet_history
 from markets.othermarkets.run import run_all_scrapers
 
 # ── Database ──────────────────────────────────────────────────────────────────
-from database import normalise_all, upload_to_mongo
+from database import normalise_all, prune_old_prices, upload_to_mongo
 
 # ── Run log + review list (for the review website) ───────────────────────────
 from review_log import save_run
@@ -307,6 +307,25 @@ def step6_upload(merged: dict, run_id: str | None = None) -> tuple[int, dict, li
 # MAIN async pipeline
 # ─────────────────────────────────────────────────────────────────────────────
 
+def apply_retention(upload_stats: dict) -> dict | None:
+    """
+    Optional retention: keep only the last RETENTION_DAYS days of prices.
+
+    Off unless RETENTION_DAYS is set, and skipped when this run saved no prices
+    (a dead scraper must not empty the table).  Never raises: a failure here
+    must not change the run's result.
+    """
+    try:
+        keep_days = int(os.getenv("RETENTION_DAYS", "0") or 0)
+        if keep_days > 0 and upload_stats.get("price_upserted", 0) > 0:
+            result = prune_old_prices(keep_days, dry_run=False)
+            logger.info("Retention: %s", result)
+            return result
+    except Exception as exc:
+        logger.error("Retention step failed (run result unchanged): %s", exc)
+    return None
+
+
 async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None:
     """
     Execute the full end-to-end pipeline:
@@ -375,6 +394,8 @@ async def run_pipeline(date_str: str = "", skip_agmarknet: bool = False) -> None
 
     # Record the run and its problems for the review website (never raises)
     save_run(merged, docs, upload_stats, started_at=start, date_str=date_str, run_id=run_id)
+
+    apply_retention(upload_stats)
 
     # Step 7 — Send email notification with complete run details
     try:
