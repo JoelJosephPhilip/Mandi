@@ -17,7 +17,7 @@ Set MONGO_URI as an environment variable or edit the constant below.
 
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dateutil import parser as date_parser
 from pymongo import MongoClient, UpdateOne, ASCENDING
 from pymongo.errors import BulkWriteError, OperationFailure
@@ -777,6 +777,49 @@ def upload_to_mongo(
 # ─────────────────────────────────────────────
 # REPAIR — Andhra Pradesh ISO dates swapped by dateutil dayfirst
 # ─────────────────────────────────────────────
+
+def prune_old_prices(
+    retention_days: int,
+    *,
+    dry_run: bool = True,
+    price_coll=None,
+    now: datetime | None = None,
+    batch: int = 50_000,
+) -> dict:
+    """
+    Delete price rows dated before (today UTC - retention_days).
+
+    Only the price collection is touched: listings, crops, mandis, review items
+    and run logs stay.  Deletes in batches so a first run over years of history
+    does not become one giant operation.  dry_run only counts.
+    """
+    if retention_days < 1:
+        raise ValueError("retention_days must be at least 1")
+    own_client = None
+    if price_coll is None:
+        own_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=8000)
+        price_coll = own_client[DB_NAME][PRICE_COLLECTION]
+    now = now or datetime.now(timezone.utc)
+    cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None) - timedelta(days=retention_days)
+    query = {"date": {"$lt": cutoff}}
+    try:
+        total = price_coll.count_documents({})
+        old = price_coll.count_documents(query)
+        deleted = 0
+        while not dry_run:
+            ids = [d["_id"] for d in price_coll.find(query, {"_id": 1}).limit(batch)]
+            if not ids:
+                break
+            n = price_coll.delete_many({"_id": {"$in": ids}}).deleted_count
+            if n == 0:
+                break
+            deleted += n
+        return {"cutoff": cutoff.date().isoformat(), "total": total, "older": old,
+                "deleted": deleted, "dry_run": dry_run}
+    finally:
+        if own_client:
+            own_client.close()
+
 
 def repair_ap_iso_dayfirst_dates(*, dry_run: bool = True) -> dict:
     """

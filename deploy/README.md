@@ -36,6 +36,7 @@ docker compose logs -f    # watch it
 | Update to the newest published image | `docker compose pull && docker compose up -d` |
 | Stop | `docker compose down` |
 | Change the interval | `SCRAPE_INTERVAL_SECONDS` in `.env` (seconds, default 10800), then `docker compose up -d` |
+| Keep only recent prices | Set `RETENTION_DAYS=15` in `.env` (off by default). After each successful run, price rows older than that are deleted for good, so **back up first** (`mongodump` of the price collection) and preview with `python maintenance/prune_prices.py --days 15` |
 
 Every run logs `=== scrape finished with exit code N`: **0** means every source worked, **2** means at least one source failed (the table above that line says which). Sources in `OPTIONAL_SOURCES` (default `Meghalaya`, whose site is down) don't count. Nagaland is often blocked by its site's bot protection and shows as failed with 0 records; add it to `OPTIONAL_SOURCES` if you don't want exit code 2 for that.
 
