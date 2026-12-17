@@ -2,7 +2,7 @@
 
 Runs the v2 scraper every 3 hours with Docker Compose. You need a server in India, Docker with the Compose plugin, and the database login and data.gov.in key below. Nothing else.
 
-**Why in India:** most Indian government sites (Agmarknet, Karnataka, Andhra Pradesh, Punjab...) refuse connections from foreign addresses. That includes GitHub's runners, so the scheduled GitHub run can only reach Maharashtra and Uttar Pradesh.
+**Why in India:** most Indian government sites (Agmarknet, Karnataka, Andhra Pradesh, Punjab...) refuse connections from foreign addresses. That includes GitHub's runners (they only reach Maharashtra and Uttar Pradesh), which is why the scraper runs on a server and not on GitHub.
 
 ## What you need
 
@@ -43,8 +43,8 @@ Every run logs `=== scrape finished with exit code N`: **0** means every source 
 ## Notes
 
 - `.env` holds secrets and is ignored by git. Never commit it.
-- The image is built and published by the `v2 - Test, Build & Push image` workflow on every push to `feat/catalog-v2` (tags `v2-latest` and `v2-<commit>`). To pin a version, set `MANDI_IMAGE=vicharanashala/mandi-scrapping:v2-<commit>` in `.env`.
-- Moving v2 into `main` changes the image name. Update `MANDI_IMAGE` then.
+- The image is built and published by the `Test, build and push Docker image` workflow (the repo's only workflow) on every push to `main`, tagged `latest`, `<commit>` and `v2-latest`. The settings are not in the image: they come from this server's `.env`. To pin a version, set `MANDI_IMAGE=vicharanashala/mandi-scrapping:<commit>` in `.env`.
+- The old image name `v2-latest` still works and is updated with every build, so a server that already uses it keeps getting new versions. New servers can use `latest`.
 - Email summaries: set `NOTIFICATION_EMAIL` and `EMAIL_PASS`. Leave them empty to turn them off.
 
 ## If something is wrong

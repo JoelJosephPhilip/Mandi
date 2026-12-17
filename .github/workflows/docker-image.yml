@@ -1,27 +1,23 @@
-name: v2 - Test, Build & Push image
+name: Test, build and push Docker image
 
 # ------------------------------------------------------------------------------
-# v2 data model (approved name links). Runs only for the feat/catalog-v2 branch;
-# main and its scheduled scraper are not affected.
+# The only workflow. On every push to main (or by hand from the Actions tab) it runs the
+# tests against a throwaway MongoDB and, if they pass, builds the image and pushes it to
+# Docker Hub. The scraper runs on a server, not here, and gets its settings from the
+# server's own .env (see deploy/).
 #
-# Image: vicharanashala/mandi-scrapping:v2-<commit sha>  and  :v2-latest
+# Image tags:  vicharanashala/mandi-scrapping:latest   (newest main)
+#              vicharanashala/mandi-scrapping:<commit sha>
+#              vicharanashala/mandi-scrapping:v2-latest (same image as latest; the old name
+#              the server already pulls, kept so it keeps updating. Remove once nothing uses it.)
 #
-# Required GitHub Secrets (already used by dockerhub.yml):
-#   - DOCKERHUB_USERNAME
-#   - DOCKERHUB_TOKEN
-#
-# Run the image against the v2 database, e.g.:
-#   docker run --rm \
-#     -e MONGO_URI=... -e MANDI_DB_NAME=PriceV2 \
-#     -e MASTER_COLLECTION=listings -e PRICE_COLLECTION=price_records \
-#     -e ALL_MANDI_COLLECTION=available_mandi \
-#     vicharanashala/mandi-scrapping:v2-latest
+# Required GitHub Secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
 # ------------------------------------------------------------------------------
 
 on:
   push:
     branches:
-      - feat/catalog-v2
+      - main
   workflow_dispatch:
 
 permissions:
@@ -37,7 +33,7 @@ jobs:
         run: |
           # mongo:7 for tests only (mongo:8 does not start on the current runner image).
           docker run -d --name test-mongo -p 27017:27017 mongo:7
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if docker exec test-mongo mongosh --quiet --eval "db.runCommand({ ping: 1 }).ok" 2>/dev/null | grep -q 1; then
               echo "MongoDB is up"; exit 0
             fi
@@ -90,5 +86,6 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            vicharanashala/mandi-scrapping:v2-${{ github.sha }}
+            vicharanashala/mandi-scrapping:latest
+            vicharanashala/mandi-scrapping:${{ github.sha }}
             vicharanashala/mandi-scrapping:v2-latest

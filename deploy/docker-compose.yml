@@ -7,7 +7,7 @@
 # Needs an Indian server: most Indian government sites block foreign addresses (GitHub's included).
 services:
   scraper:
-    image: ${MANDI_IMAGE:-vicharanashala/mandi-scrapping:v2-latest}
+    image: ${MANDI_IMAGE:-vicharanashala/mandi-scrapping:latest}
     container_name: mandi-scraper
     pull_policy: always          # `docker compose up -d` takes the newest published image
     restart: unless-stopped

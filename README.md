@@ -375,12 +375,14 @@ python maintenance/migrate_v2.py --source Price --target Price --prefix v2_
 it refuses to start if it would write to a v1 collection.
 
 ### Running v2
-Push to `feat/catalog-v2` and the **v2 - Test, Build & Push image** workflow runs the tests and pushes
-`vicharanashala/mandi-scrapping:v2-<sha>` and `:v2-latest`. Run it with the v2 database:
+Every push to `main` runs the **Test, build and push Docker image** workflow (the only workflow). It runs the
+tests and, if they pass, pushes `vicharanashala/mandi-scrapping:latest` and `:<sha>` (and `:v2-latest`, the old
+name the server still pulls). Settings are not in the image; the server supplies them with `-e` or an `.env`.
+Run it with the v2 database:
 ```bash
 docker run --rm -e MONGO_URI=... -e MANDI_DB_NAME=PriceV2 -e MASTER_COLLECTION=listings \
   -e PRICE_COLLECTION=price_records -e ALL_MANDI_COLLECTION=available_mandi \
-  vicharanashala/mandi-scrapping:v2-latest
+  vicharanashala/mandi-scrapping:latest
 ```
 
 ### Tests
